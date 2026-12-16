@@ -2,6 +2,9 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: "/"
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
     schedule: { interval: weekly }
     ignore:
       # TS 7 (native) has no JS compiler API; ts-jest and ncc still need it.
@@ -9,4 +12,7 @@ updates:
         versions: [">=7"]
   - package-ecosystem: github-actions
     directory: "/"
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
     schedule: { interval: weekly }
