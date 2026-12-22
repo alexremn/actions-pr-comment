@@ -18,9 +18,17 @@ async function removeAll(api: CommentsApi, comments: CommentRef[]): Promise<void
   for (const comment of comments) await api.remove(comment.id);
 }
 
+// For work after the comment is written. Failing then would drop the outputs and the post-step
+// state, leaking a delete-on-completion comment, so only warn.
+async function bestEffort(action: string, work: Promise<void>): Promise<void> {
+  await work.catch((err) =>
+    core.warning(`Could not ${action}: ${err instanceof Error ? err.message : String(err)}`),
+  );
+}
+
 async function applyReactions(config: Config, api: CommentsApi, id: number): Promise<void> {
   if (config.reactions.length) {
-    await api.addReactions(id, config.reactions);
+    await bestEffort("add reactions", api.addReactions(id, config.reactions));
   }
 }
 
@@ -46,8 +54,10 @@ export async function runMode(config: Config, api: CommentsApi): Promise<ModeRes
       return null;
     }
     case "recreate": {
-      await removeAll(api, existing);
-      return writeComment(config, api);
+      // Create first: if that fails, the old comment is still there.
+      const result = await writeComment(config, api);
+      await bestEffort("remove old comments", removeAll(api, existing));
+      return result;
     }
     case "upsert":
     case "delete-on-completion": {
@@ -56,11 +66,7 @@ export async function runMode(config: Config, api: CommentsApi): Promise<ModeRes
         const result = await writeComment(config, api, first.id);
         if (duplicates.length) {
           core.info(`Removing ${duplicates.length} duplicate comment(s) tagged "${config.commentTag}".`);
-          // Best effort: the comment is already written, and failing now would drop the outputs and
-          // the post-step state, leaking a delete-on-completion comment. The next run retries.
-          await removeAll(api, duplicates).catch((err) =>
-            core.warning(`Could not remove duplicate comments: ${err instanceof Error ? err.message : String(err)}`),
-          );
+          await bestEffort("remove old comments", removeAll(api, duplicates));
         }
         return result;
       }

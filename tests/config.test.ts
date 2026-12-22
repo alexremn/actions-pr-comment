@@ -55,6 +55,12 @@ describe("parseConfig", () => {
     });
   });
 
+  it("ignores message and file-path for delete, even a file that does not exist", () => {
+    withInputs({ mode: "delete", message: "hi", "file-path": "/nonexistent/body.md", "github-token": "t" }, () => {
+      expect(parseConfig().body).toBe("");
+    });
+  });
+
   it("rejects an invalid mode", () => {
     withInputs({ message: "hi", mode: "bogus", "github-token": "t" }, () => {
       expect(() => parseConfig()).toThrow(/mode/i);
@@ -95,6 +101,16 @@ describe("parseConfig", () => {
   it("reports an unreadable file-path", () => {
     withInputs({ "file-path": "/nonexistent/body.md", "github-token": "t" }, () => {
       expect(() => parseConfig()).toThrow(/cannot read file-path "\/nonexistent\/body\.md"/i);
+    });
+  });
+
+  it("names the file when file-path is empty", () => {
+    withTempDir((dir) => {
+      const file = path.join(dir, "body.md");
+      fs.writeFileSync(file, "");
+      withInputs({ "file-path": file, "github-token": "t" }, () => {
+        expect(() => parseConfig()).toThrow(/cannot read file-path ".*body\.md": the file is empty/i);
+      });
     });
   });
 

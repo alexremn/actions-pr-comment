@@ -28,6 +28,8 @@ let calls: Call[] = [];
 let existing: { id: number; body: string; mine?: boolean | "deleted"; goneOnDelete?: boolean }[] = [];
 // Makes GraphQL refuse every node, like a token without access.
 let graphqlForbidden = false;
+// Makes the reactions endpoint answer 403, like a token that may comment but not react.
+let reactionsForbidden = false;
 let server: http.Server;
 let apiUrl: string;
 let tmp: string;
@@ -52,6 +54,7 @@ function respond(req: http.IncomingMessage, res: http.ServerResponse, raw: strin
       .map(() => (graphqlForbidden ? { type: "FORBIDDEN", message: "Resource not accessible by integration" } : { type: "NOT_FOUND", message: "Could not resolve to a node" }));
     return send(200, errors.length ? { data: { nodes }, errors } : { data: { nodes } });
   }
+  if (call.url.endsWith("/reactions") && reactionsForbidden) return send(403, { message: "Resource not accessible by integration" });
   if (call.method === "POST" && call.url.endsWith("/reactions")) return send(201, { id: 1, content: call.body?.content });
   if (call.method === "POST") return send(201, { id: 100, body: call.body?.body, html_url: "https://gh/c/100" });
   if (call.method === "PATCH") return send(200, { id, body: call.body?.body, html_url: `https://gh/c/${id}` });
@@ -112,6 +115,7 @@ beforeEach(() => {
   calls = [];
   existing = [];
   graphqlForbidden = false;
+  reactionsForbidden = false;
   fs.writeFileSync(path.join(tmp, "output"), "");
   fs.writeFileSync(path.join(tmp, "state"), "");
 });
@@ -262,6 +266,17 @@ describe("dist bundles", () => {
     const post = await runDist("dist/cleanup/index.js", inputs, { "STATE_comment-id": state["comment-id"] });
     expect(post).toMatchObject({ code: 0 });
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["DELETE /repos/o/r/issues/comments/100"]);
+  });
+
+  it("still saves the post-step state for delete-on-completion when a reaction fails", async () => {
+    reactionsForbidden = true;
+    const inputs = { ...baseInputs, mode: "delete-on-completion", message: "running", "comment-tag": "t", reactions: "eyes" };
+    const result = await runDist("dist/index.js", inputs);
+
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.stdout).toContain("::warning::Could not add reactions");
+    expect(readFileCommands("state")).toEqual({ "comment-id": "100" });
+    expect(readFileCommands("output").id).toBe("100");
   });
 
   it("fails the step on invalid input without calling the API", async () => {

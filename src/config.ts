@@ -49,7 +49,9 @@ function resolveBody(message: string, filePath: string): string {
   }
   if (filePath) {
     try {
-      return readBodyFile(filePath);
+      const content = readBodyFile(filePath);
+      if (!content) throw new Error("the file is empty");
+      return content;
     } catch (err) {
       throw new Error(`Cannot read file-path "${filePath}": ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -101,7 +103,8 @@ export function parseConfig(): Config {
   }
   const mode = rawMode as Mode;
 
-  const body = resolveBody(core.getInput("message"), core.getInput("file-path"));
+  // delete needs no body, so a report file that was never generated must not fail it.
+  const body = mode === "delete" ? "" : resolveBody(core.getInput("message"), core.getInput("file-path"));
   if (!body && mode !== "delete") {
     throw new Error("One of `message` or `file-path` is required for this mode.");
   }

@@ -51,11 +51,26 @@ describe("runMode", () => {
     expect(res).toBeNull();
   });
 
-  it("recreate removes the old comment then creates", async () => {
+  it("recreate replaces the old comment with a new one", async () => {
     const api = fakeApi([{ id: 9, body: "old", htmlUrl: "u" }]);
     await runMode(baseConfig({ mode: "recreate" }), api);
     expect(api.remove).toHaveBeenCalledWith(9);
     expect(api.create).toHaveBeenCalled();
+  });
+
+  it("recreate keeps the old comment when creating the new one fails", async () => {
+    const api = fakeApi([{ id: 9, body: "old", htmlUrl: "u" }]);
+    api.create.mockRejectedValueOnce(new Error("rate limited"));
+    await expect(runMode(baseConfig({ mode: "recreate" }), api)).rejects.toThrow("rate limited");
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
+  it("recreate returns the new comment and warns when removing the old one fails", async () => {
+    const api = fakeApi([{ id: 9, body: "old", htmlUrl: "u" }]);
+    api.remove.mockRejectedValueOnce(new Error("boom"));
+    const res = await runMode(baseConfig({ mode: "recreate" }), api);
+    expect(res?.id).toBe(1);
+    expect(core.warning).toHaveBeenCalledWith("Could not remove old comments: boom");
   });
 
   it("delete removes the found comment and returns null", async () => {
@@ -81,6 +96,14 @@ describe("runMode", () => {
     const api = fakeApi([{ id: 9, body: "old", htmlUrl: "u" }]);
     await runMode(baseConfig({ reactions: ["heart"] }), api);
     expect(api.addReactions).toHaveBeenCalledWith(9, ["heart"]);
+  });
+
+  it("a failed reaction only warns, so outputs and post-step state are kept", async () => {
+    const api = fakeApi([]);
+    api.addReactions.mockRejectedValueOnce(new Error("Resource not accessible by integration"));
+    const res = await runMode(baseConfig({ mode: "delete-on-completion", reactions: ["eyes"] }), api);
+    expect(res?.id).toBe(1);
+    expect(core.warning).toHaveBeenCalledWith("Could not add reactions: Resource not accessible by integration");
   });
 
   it("upsert appends the hidden tag to the written body", async () => {
@@ -162,14 +185,14 @@ describe("runMode", () => {
       api.remove.mockRejectedValueOnce(new Error("Resource not accessible by integration"));
       const res = await runMode(baseConfig({ mode: "delete-on-completion" }), api);
       expect(res?.id).toBe(9);
-      expect(core.warning).toHaveBeenCalledWith("Could not remove duplicate comments: Resource not accessible by integration");
+      expect(core.warning).toHaveBeenCalledWith("Could not remove old comments: Resource not accessible by integration");
     });
 
     it("stringifies a non-Error duplicate removal failure", async () => {
       const api = fakeApi(three());
       api.remove.mockRejectedValueOnce("rate limited");
       await runMode(baseConfig(), api);
-      expect(core.warning).toHaveBeenCalledWith("Could not remove duplicate comments: rate limited");
+      expect(core.warning).toHaveBeenCalledWith("Could not remove old comments: rate limited");
     });
 
     it("upsert keeps the duplicates when the update fails", async () => {
@@ -185,11 +208,11 @@ describe("runMode", () => {
       expect(api.remove.mock.calls).toEqual([[9], [10], [11]]);
     });
 
-    it("recreate removes every one before creating", async () => {
+    it("recreate creates the new comment, then removes every old one", async () => {
       const api = fakeApi(three());
       await runMode(baseConfig({ mode: "recreate" }), api);
       expect(api.remove.mock.calls).toEqual([[9], [10], [11]]);
-      expect(api.create.mock.invocationCallOrder[0]).toBeGreaterThan(api.remove.mock.invocationCallOrder[2]);
+      expect(api.create.mock.invocationCallOrder[0]).toBeLessThan(api.remove.mock.invocationCallOrder[0]);
     });
   });
 
