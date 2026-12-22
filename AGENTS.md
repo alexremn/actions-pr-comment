@@ -40,4 +40,5 @@ Any change to `src/` requires running `npm run build` and committing the regener
 - The project is ESM-only (`"type": "module"`), because `@actions/core` v3 and `@actions/github` v9 ship ESM only. Relative imports need `.js` extensions, and tests mock modules with `jest.unstable_mockModule` + dynamic `import()` (see `tests/fixtures/core.ts`).
 - `tests/dist.test.ts` runs the committed `dist/` bundles against a fake GitHub API, so run `npm run build` before `npm test` after changing `src/` or bumping dependencies.
 - `.github/workflows/e2e.yml` runs the action against the real GitHub API on Linux, macOS and Windows, commenting on closed PR #19. The Release workflow runs it before publishing; it can also be dispatched by hand.
+- Pushing a `vX.Y.Z` tag starts the Release workflow, which also moves the major tag (`v1`). Pre-release tags such as `v1.3.0-rc.1` do not trigger it.
 - `docs/superpowers/` contains specs and planning documents used during development. It is gitignored and is not committed to the repository.
